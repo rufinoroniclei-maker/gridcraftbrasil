@@ -929,6 +929,11 @@ fn editor_arrow_keys(
         arrow.is_some_and(|(k, _)| k == Key::ArrowRight),
     );
     let (shift, jump) = arrow.map_or((false, false), |(_, m)| (m.shift, m.command));
+    // In a formula, Ctrl+Shift+Arrow selects text in the editor. Do not route it
+    // into formula point mode, which would move the sheet selection instead.
+    if ed.is_formula() && shift && jump {
+        return (action, false);
+    }
     if (up || down) && !shift && ed.list_open() {
         // The searched validation list takes Up/Down, even in Enter mode.
         ui.input_mut(|i| {
