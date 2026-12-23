@@ -155,6 +155,25 @@ fn shift_f8_add_to_selection_builds_areas_with_arrow_keys() {
 }
 
 #[test]
+fn ctrl_shift_arrow_selects_formula_text_without_pointing_at_cells() {
+    let mut h = harness(book("A1"));
+    h.state_mut().begin_edit(Some("=SUM(A1:A5)".into()), false);
+    if let Some(editor) = h.state_mut().editor.as_mut() {
+        editor.caret = 1;
+        editor.anchor = 1;
+        editor.sync_caret = true;
+    }
+    h.run_steps(2);
+
+    key(&mut h, Key::ArrowRight, CTRL_SHIFT);
+
+    let editor = h.state().editor.as_ref().expect("formula remains in edit mode");
+    assert_eq!(editor.text, "=SUM(A1:A5)");
+    assert_ne!(editor.anchor, editor.caret, "Ctrl+Shift+Arrow selects formula text");
+    assert_eq!(active_a1(&h), "A1", "text selection must not move the sheet selection");
+}
+
+#[test]
 fn editing_a_cell_ends_the_selection_mode() {
     let mut h = harness(book("A1"));
     key(&mut h, Key::F8, Modifiers::NONE);
