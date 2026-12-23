@@ -1,0 +1,44 @@
+name: Windows x64 pt-BR
+
+on:
+  push:
+    branches: [feature/ptbr-formulas]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
+          path: craft-fonts
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup default stable
+      - name: Testes das formulas
+        run: cargo test --locked -p gridcraft-formula
+      - name: Compilar
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
+        run: cargo build --release --locked -p gridcraft
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GridCraft-Brasil-Windows-x64
+          path: |
+            target/release/gridcraft.exe
+            LICENSE-MIT
+            LICENSE-APACHE
+          if-no-files-found: error
+          retention-days: 30
