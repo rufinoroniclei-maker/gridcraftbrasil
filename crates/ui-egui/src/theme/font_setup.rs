@@ -364,12 +364,25 @@ pub(super) fn candidates(role: &str) -> Vec<(String, u32)> {
                     "DejaVuSans-BoldOblique.ttf",
                 ),
             };
-            // Aptos Narrow (Office 365) before Calibri: thinner digits and letters in cells.
+            // Aptos Narrow is Excel's default worksheet face. Office 365 keeps cloud fonts
+            // in a private cache with numeric filenames, so prefer the scanned family faces
+            // before trying the conventional names used by locally installed font packages.
+            let (aptos_weight, aptos_italic) = match role {
+                "cell" => (400.0, false),
+                "cell-bold" => (700.0, false),
+                "cell-italic" => (400.0, true),
+                _ => (700.0, true),
+            };
+            for face in crate::fonts::faces_of("Aptos Narrow") {
+                if face.weight == aptos_weight && face.italic == aptos_italic {
+                    add(face.path.to_string_lossy().into_owned(), face.index);
+                }
+            }
             let (aptos_win, aptos_mac) = match role {
-                "cell" => ("AptosNarrow.ttf", "Aptos Narrow.ttf"),
-                "cell-bold" => ("AptosNarrow-Bold.ttf", "Aptos Narrow Bold.ttf"),
-                "cell-italic" => ("AptosNarrow-Italic.ttf", "Aptos Narrow Italic.ttf"),
-                _ => ("AptosNarrow-BoldItalic.ttf", "Aptos Narrow Bold Italic.ttf"),
+                "cell" => ("Aptos-Narrow.ttf", "Aptos Narrow.ttf"),
+                "cell-bold" => ("Aptos-Narrow-Bold.ttf", "Aptos Narrow Bold.ttf"),
+                "cell-italic" => ("Aptos-Narrow-Italic.ttf", "Aptos Narrow Italic.ttf"),
+                _ => ("Aptos-Narrow-Bold-Italic.ttf", "Aptos Narrow Bold Italic.ttf"),
             };
             add(format!("{win}\\{aptos_win}"), 0);
             add(format!("/Library/Fonts/{aptos_mac}"), 0);
