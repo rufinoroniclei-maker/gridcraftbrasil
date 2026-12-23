@@ -81,7 +81,7 @@ fn date(t: &str) -> Option<String> {
         _ => 0,
     };
     if day == 0 || day > last || !(1900..=9999).contains(&year) {
-        return Some(format!("'{	}".replace('\t', t)));
+        return Some(format!("'{0}", t));
     }
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
