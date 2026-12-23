@@ -515,6 +515,19 @@ mod contrast_tests {
     }
 
     #[test]
+    fn text_rendering_disables_blurry_subpixel_binning_in_both_themes() {
+        let ctx = egui::Context::default();
+        for dark in [false, true] {
+            apply(&ctx, dark);
+            assert!(
+                !ctx.style().visuals.text_options.subpixel_binning,
+                "sub-pixel glyph binning must stay disabled in {} mode",
+                if dark { "dark" } else { "light" }
+            );
+        }
+    }
+
+    #[test]
     fn contrast_matches_wcag_reference_values() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
         assert!((contrast(Color32::WHITE, Color32::WHITE) - 1.0).abs() < 0.001);
