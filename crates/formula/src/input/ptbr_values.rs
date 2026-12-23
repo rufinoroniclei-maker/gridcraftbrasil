@@ -40,11 +40,7 @@ fn grouped_number(t: &str) -> Option<String> {
     let mut groups = int.split('.');
     let first = groups.next()?;
     let rest: Vec<&str> = groups.collect();
-    let grouped = digits(first)
-        && first.len() <= 3
-        && !first.starts_with('0')
-        && !rest.is_empty()
-        && rest.iter().all(|g| g.len() == 3 && digits(g));
+    let grouped = digits(first) && first.len() <= 3 && !first.starts_with('0') && !rest.is_empty() && rest.iter().all(|g| g.len() == 3 && digits(g));
     if !grouped || !frac.is_none_or(digits) {
         return None;
     }

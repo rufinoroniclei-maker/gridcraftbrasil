@@ -361,10 +361,10 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         let dark = theme == egui::Theme::Dark;
         let t = if dark { Tokens::dark() } else { Tokens::light() };
         let mut v = if dark { Visuals::dark() } else { Visuals::light() };
-        // The default sub-pixel glyph binning blends up to four fractional glyph positions.
-        // That helps kerning but visibly softens small spreadsheet text; Office-like cell
-        // rendering is crisper with pixel-hinted glyphs and binning disabled.
-        v.text_options.subpixel_binning = false;
+        // egui's dark-mode default thickens glyph coverage, which is meant for light text on a
+        // dark ground. The atlas is shared with the white worksheet, where it makes every face
+        // look bold, so both themes keep the rasterizer's coverage as it is.
+        v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Off;
         v.panel_fill = t.window;
         v.window_fill = t.menu_bg;
         v.extreme_bg_color = t.input_bg;
@@ -515,15 +515,13 @@ mod contrast_tests {
     }
 
     #[test]
-    fn text_rendering_disables_blurry_subpixel_binning_in_both_themes() {
+    fn text_keeps_its_drawn_weight_in_both_themes() {
         let ctx = egui::Context::default();
-        for dark in [false, true] {
-            apply(&ctx, dark);
-            assert!(
-                !ctx.style().visuals.text_options.subpixel_binning,
-                "sub-pixel glyph binning must stay disabled in {} mode",
-                if dark { "dark" } else { "light" }
-            );
+        apply(&ctx, false);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let options = ctx.style_of(theme).visuals.text_options;
+            assert_eq!(options.color_transfer_function, egui::epaint::FontColorTransferFunction::Off, "{theme:?}");
+            assert!(options.subpixel_binning, "{theme:?}: without it the letter spacing turns uneven");
         }
     }
 

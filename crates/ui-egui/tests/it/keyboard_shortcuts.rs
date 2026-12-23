@@ -154,23 +154,46 @@ fn shift_f8_add_to_selection_builds_areas_with_arrow_keys() {
     assert_eq!(selection_a1(&h), "D3", "with the mode off an arrow drops the areas");
 }
 
-#[test]
-fn ctrl_shift_arrow_selects_formula_text_without_pointing_at_cells() {
-    let mut h = harness(book("A1"));
-    h.state_mut().begin_edit(Some("=SUM(A1:A5)".into()), false);
-    if let Some(editor) = h.state_mut().editor.as_mut() {
-        editor.caret = 1;
-        editor.anchor = 1;
-        editor.sync_caret = true;
-    }
+fn typed(h: &mut Harness, text: &str) {
+    h.input_mut().events.push(Event::Text(text.into()));
     h.run_steps(2);
+}
 
-    key(&mut h, Key::ArrowRight, CTRL_SHIFT);
+fn draft(h: &Harness) -> String {
+    h.state().editor.as_ref().expect("still editing").text.clone()
+}
 
-    let editor = h.state().editor.as_ref().expect("formula remains in edit mode");
-    assert_eq!(editor.text, "=SUM(A1:A5)");
-    assert_ne!(editor.anchor, editor.caret, "Ctrl+Shift+Arrow selects formula text");
-    assert_eq!(active_a1(&h), "A1", "text selection must not move the sheet selection");
+#[test]
+fn ctrl_shift_arrow_selects_a_range_while_typing_a_formula() {
+    let mut h = harness(book("A4"));
+    typed(&mut h, "=");
+    typed(&mut h, "SUM(");
+    key(&mut h, Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(draft(&h), "=SUM(A3");
+    key(&mut h, Key::ArrowUp, CTRL_SHIFT);
+    assert_eq!(draft(&h), "=SUM(A1:A3");
+}
+
+#[test]
+fn f2_lets_ctrl_shift_arrow_point_in_an_edit_that_started_in_edit_mode() {
+    let mut h = harness(book("A4"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    typed(&mut h, "=SUM(");
+    key(&mut h, Key::F2, Modifiers::NONE);
+    key(&mut h, Key::ArrowUp, Modifiers::NONE);
+    key(&mut h, Key::ArrowUp, CTRL_SHIFT);
+    assert_eq!(draft(&h), "=SUM(A1:A3");
+}
+
+#[test]
+fn ctrl_shift_arrow_in_edit_mode_still_selects_text() {
+    let mut h = harness(book("A4"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    typed(&mut h, "=SUM(");
+    key(&mut h, Key::ArrowLeft, CTRL_SHIFT);
+    let editor = h.state().editor.as_ref().expect("still editing");
+    assert_eq!(editor.text, "=SUM(");
+    assert_ne!(editor.anchor, editor.caret);
 }
 
 #[test]

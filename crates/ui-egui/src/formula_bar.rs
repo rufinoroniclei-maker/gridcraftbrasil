@@ -929,11 +929,6 @@ fn editor_arrow_keys(
         arrow.is_some_and(|(k, _)| k == Key::ArrowRight),
     );
     let (shift, jump) = arrow.map_or((false, false), |(_, m)| (m.shift, m.command));
-    // In a formula, Ctrl+Shift+Arrow selects text in the editor. Do not route it
-    // into formula point mode, which would move the sheet selection instead.
-    if ed.is_formula() && shift && jump {
-        return (action, false);
-    }
     if (up || down) && !shift && ed.list_open() {
         // The searched validation list takes Up/Down, even in Enter mode.
         ui.input_mut(|i| {
@@ -952,7 +947,7 @@ fn editor_arrow_keys(
         ed.ac_index = if down { (ed.ac_index + 1) % n } else { (ed.ac_index + n - 1) % n };
         return (action, false);
     }
-    if !ed.enter_mode || (!up && !down && !left && !right) || ed.from_formula_bar {
+    if !ed.enter_mode || (!up && !down && !left && !right) {
         return (action, false);
     }
     let (dr, dc) = if up {
@@ -987,6 +982,12 @@ fn editor_arrow_keys(
 }
 
 fn editor_other_shortcuts(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, ed: &mut crate::editor::EditState) {
+    // F2 while editing a formula switches between moving the text caret and pointing at cells,
+    // as in Excel. Shift+F2 and Ctrl+F2 are other commands.
+    if ed.is_formula() && ui.input_mut(|i| !i.modifiers.shift && !i.modifiers.command && i.consume_key(egui::Modifiers::NONE, Key::F2)) {
+        ed.enter_mode = !ed.enter_mode;
+        app.session.mode = if ed.enter_mode { gridcraft_engine::Mode::Enter } else { gridcraft_engine::Mode::Edit };
+    }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F4)) {
         cycle_anchor(ed);
     }
