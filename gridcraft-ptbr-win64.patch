@@ -1,0 +1,286 @@
+diff --git a/.github/workflows/windows-ptbr.yml b/.github/workflows/windows-ptbr.yml
+new file mode 100644
+index 00000000..37422f91
+--- /dev/null
++++ b/.github/workflows/windows-ptbr.yml
+@@ -0,0 +1,45 @@
++name: Windows x64 pt-BR
++
++on:
++  push:
++    branches: [feature/ptbr-formulas]
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  build:
++    runs-on: windows-latest
++    timeout-minutes: 90
++    env:
++      CARGO_INCREMENTAL: 0
++      # Static C runtime: the .exe does not need the Visual C++ Redistributable.
++      RUSTFLAGS: -C target-feature=+crt-static
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          repository: storytold/craft-fonts
++          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
++          path: craft-fonts
++          persist-credentials: false
++      - name: Toolchain
++        run: rustup default stable
++      - name: Testes das fórmulas
++        run: cargo test --locked -p gridcraft-formula
++      - name: Compilar
++        env:
++          CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
++        run: cargo build --release --locked -p gridcraft
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: GridCraft-Brasil-Windows-x64
++          path: |
++            target/release/gridcraft.exe
++            LICENSE-MIT
++            LICENSE-APACHE
++          if-no-files-found: error
++          retention-days: 30
+diff --git a/crates/formula/src/input.rs b/crates/formula/src/input.rs
+index 01f744c1..700fa36a 100644
+--- a/crates/formula/src/input.rs
++++ b/crates/formula/src/input.rs
+@@ -35,6 +35,8 @@ const SPANISH: &[(&str, &str)] = &[
+ 
+ mod pl;
+ mod pt;
++mod ptbr_values;
++pub use ptbr_values::{ptbr_edit_text, ptbr_entry};
+ 
+ impl FormulaLocale {
+     /// `(English, localized)` function names; functions not listed keep their English name.
+diff --git a/crates/formula/src/input/ptbr_values.rs b/crates/formula/src/input/ptbr_values.rs
+new file mode 100644
+index 00000000..22a29f78
+--- /dev/null
++++ b/crates/formula/src/input/ptbr_values.rs
+@@ -0,0 +1,125 @@
++//! Brazilian Portuguese constant entry (`1.234,56`, `23/12/2026`, `VERDADEIRO`), converted to
++//! the canonical syntax the engine reads, and back for the cell editor.
++
++/// The canonical text for a pt-BR constant, or `None` to leave the entry as typed.
++/// An impossible day/month date gets an apostrophe so it is never re-read as month/day.
++pub fn ptbr_entry(text: &str) -> Option<String> {
++    let t = text.trim();
++    if t.eq_ignore_ascii_case("VERDADEIRO") {
++        return Some("TRUE".into());
++    }
++    if t.eq_ignore_ascii_case("FALSO") {
++        return Some("FALSE".into());
++    }
++    grouped_number(t).or_else(|| date(t))
++}
++
++/// Editor text of a constant number or date cell, in pt-BR.
++pub fn ptbr_edit_text(text: &str) -> String {
++    let (head, time) = text.split_once(' ').map_or((text, None), |(a, b)| (a, Some(b)));
++    let parts: Vec<&str> = head.split('/').collect();
++    if let [m, d, y] = parts[..] {
++        let date = format!("{d}/{m}/{y}");
++        return time.map_or(date.clone(), |t| format!("{date} {t}"));
++    }
++    text.replace('.', ",")
++}
++
++fn digits(s: &str) -> bool {
++    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
++}
++
++/// `-1.234.567,89%` -> `-1234567.89%`. Only numbers with `.` grouping; `1234,5` is already handled.
++fn grouped_number(t: &str) -> Option<String> {
++    let (body, percent) = t.strip_suffix('%').map_or((t, ""), |b| (b, "%"));
++    let (sign, body) = match body.as_bytes().first() {
++        Some(b'+' | b'-') => body.split_at(1),
++        _ => ("", body),
++    };
++    let (int, frac) = body.split_once(',').map_or((body, None), |(a, b)| (a, Some(b)));
++    let mut groups = int.split('.');
++    let first = groups.next()?;
++    let rest: Vec<&str> = groups.collect();
++    let grouped = digits(first) && first.len() <= 3 && !first.starts_with('0') && !rest.is_empty() && rest.iter().all(|g| g.len() == 3 && digits(g));
++    if !grouped || !frac.is_none_or(digits) {
++        return None;
++    }
++    let frac = frac.map(|f| format!(".{f}")).unwrap_or_default();
++    Some(format!("{sign}{first}{}{frac}{percent}", rest.concat()))
++}
++
++/// `d/m`, `d/m/yy` or `d/m/yyyy` -> `yyyy-mm-dd`.
++fn date(t: &str) -> Option<String> {
++    let parts: Vec<&str> = t.split('/').collect();
++    let (d, m, y) = match parts[..] {
++        [d, m] => (d, m, None),
++        [d, m, y] => (d, m, Some(y)),
++        _ => return None,
++    };
++    if !(digits(d) && d.len() <= 2 && digits(m) && m.len() <= 2) {
++        return None;
++    }
++    let year: i64 = match y {
++        None => gridcraft_core::parse::current_year(),
++        Some(y) if digits(y) && y.len() == 4 => y.parse().ok()?,
++        Some(y) if digits(y) && y.len() == 2 => {
++            let short: i64 = y.parse().ok()?;
++            short + if short < 30 { 2000 } else { 1900 }
++        }
++        Some(_) => return None,
++    };
++    let (day, month): (u32, u32) = (d.parse().ok()?, m.parse().ok()?);
++    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
++    let last = match month {
++        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
++        4 | 6 | 9 | 11 => 30,
++        2 => 28 + u32::from(leap),
++        _ => 0,
++    };
++    if day == 0 || day > last || !(1900..=9999).contains(&year) {
++        return Some(format!("'{t}"));
++    }
++    Some(format!("{year:04}-{month:02}-{day:02}"))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use gridcraft_core::{DateSystem, Value, parse::parse_input};
++
++    fn number(typed: &str) -> Option<f64> {
++        let canonical = ptbr_entry(typed)?;
++        match parse_input(&canonical, DateSystem::D1900).value {
++            Value::Number(n) => Some(n),
++            _ => None,
++        }
++    }
++
++    #[test]
++    fn grouped_numbers() {
++        assert_eq!(number("1.234,56"), Some(1234.56));
++        assert_eq!(number("1.000"), Some(1000.0));
++        assert_eq!(number("-1.234.567"), Some(-1_234_567.0));
++        assert_eq!(number("1.000,5%"), Some(10.005));
++        for untouched in ["1.5", "1234,56", "0.001", "1.23.456", "192.168.0.1", "abc"] {
++            assert_eq!(ptbr_entry(untouched), None, "{untouched}");
++        }
++    }
++
++    #[test]
++    fn dates_are_day_first() {
++        assert_eq!(ptbr_entry("05/12/2026").as_deref(), Some("2026-12-05"));
++        assert_eq!(number("05/12/2026"), number("5/12/26"));
++        assert!(number("23/12/2026").is_some());
++        assert_eq!(ptbr_entry("12/23/2026").as_deref(), Some("'12/23/2026"));
++        assert_eq!(ptbr_entry("29/02/2027").as_deref(), Some("'29/02/2027"));
++    }
++
++    #[test]
++    fn booleans_and_editor_text() {
++        assert_eq!(ptbr_entry("verdadeiro").as_deref(), Some("TRUE"));
++        assert_eq!(ptbr_edit_text("1234.5"), "1234,5");
++        assert_eq!(ptbr_edit_text("12/5/2026"), "5/12/2026");
++        assert_eq!(ptbr_edit_text("2026-12-05"), "2026-12-05");
++    }
++}
+diff --git a/crates/formula/src/lib.rs b/crates/formula/src/lib.rs
+index c2280ae2..9dc2df34 100644
+--- a/crates/formula/src/lib.rs
++++ b/crates/formula/src/lib.rs
+@@ -12,7 +12,7 @@ pub mod printer;
+ mod workbook_refs;
+ 
+ pub use ast::{Anchor, BinOp, Expr, RefKind, Reference, SheetSel, StructItem, StructRef, TrimMode, UnOp};
+-pub use input::{FormulaLocale, parse_input, print_input};
++pub use input::{FormulaLocale, parse_input, print_input, ptbr_edit_text, ptbr_entry};
+ pub use parser::{MAX_FORMULA_LEN, ParseError, normalize_function_name, parse, parse_closing_parens, parse_name, parse_tokens};
+ pub use printer::{Dialect, print, print_r1c1, print_with, quote_sheet};
+ pub use workbook_refs::{is_external_workbook_qualifier, workbook_reference_ordinals};
+diff --git a/crates/ui-egui/src/app/editing.rs b/crates/ui-egui/src/app/editing.rs
+index 3a6446d1..700db47b 100644
+--- a/crates/ui-egui/src/app/editing.rs
++++ b/crates/ui-egui/src/app/editing.rs
+@@ -63,7 +63,7 @@ impl SheetApp {
+         } else {
+             match sh.cell(at) {
+                 Some(c) if c.formula.is_some() => formula_locale::display(&c.input_text(), locale, &d.wb, d.wb.active_sheet()),
+-                _ => gridcraft_engine::display::edit_text(&d.wb, sh, at),
++                _ => formula_locale::edit_text(&d.wb, sh, at, locale),
+             }
+         };
+         let (text, replace) = match text {
+diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
+index 2d36e848..01beaa23 100644
+--- a/crates/ui-egui/src/formula_bar.rs
++++ b/crates/ui-egui/src/formula_bar.rs
+@@ -332,7 +332,7 @@ fn active_input(app: &SheetApp) -> String {
+             // A legacy array formula shows in braces (`{=A1:A2*2}`), as `Cell::bar_text` does.
+             if f.array.is_some() { format!("{{{shown}}}") } else { shown }
+         } else {
+-            gridcraft_engine::display::edit_text(&d.wb, sh, a)
++            crate::formula_locale::edit_text(&d.wb, sh, a, app.ui.language.formula_locale())
+         };
+     }
+     String::new()
+diff --git a/crates/ui-egui/src/formula_locale.rs b/crates/ui-egui/src/formula_locale.rs
+index aff6c9a4..c0c12458 100644
+--- a/crates/ui-egui/src/formula_locale.rs
++++ b/crates/ui-egui/src/formula_locale.rs
+@@ -21,6 +21,11 @@ pub(crate) fn canonical(
+     if locale == FormulaLocale::En || wb.sheet(sheet).is_some_and(|sh| wb.styles.get(sh.style_id(cell)).num_fmt.as_str() == "@") {
+         return Ok(text.to_string());
+     }
++    if locale == FormulaLocale::PtBr
++        && let Some(value) = formula::ptbr_entry(text)
++    {
++        return Ok(value);
++    }
+     let body = text;
+     // Decimal-comma number entry follows the same preference, without rewriting text or dates.
+     let normalized = body.trim().replace(locale.decimal_separator(), ".");
+@@ -104,6 +109,14 @@ pub(crate) fn display(text: &str, locale: FormulaLocale, wb: &Workbook, sheet: u
+     hide_udf_prefix(&shown, locale)
+ }
+ 
++/// What the editor starts from for a cell without a formula: pt-BR shows numbers and dates the
++/// way it reads them back, so editing a date never swaps its day and month.
++pub(crate) fn edit_text(wb: &Workbook, sheet: &gridcraft_engine::model::Sheet, at: gridcraft_engine::core::CellRef, locale: FormulaLocale) -> String {
++    let text = gridcraft_engine::display::edit_text(wb, sheet, at);
++    let is_number = sheet.cell(at).is_some_and(|c| matches!(c.value, gridcraft_engine::core::Value::Number(_)));
++    if locale == FormulaLocale::PtBr && is_number { formula::ptbr_edit_text(&text) } else { text }
++}
++
+ const UDF_PREFIX: &str = "_xludf.";
+ 
+ fn has_udf_prefix(text: &str) -> bool {
+diff --git a/crates/ui-egui/src/i18n.rs b/crates/ui-egui/src/i18n.rs
+index 1e78ebf6..634a7e5f 100644
+--- a/crates/ui-egui/src/i18n.rs
++++ b/crates/ui-egui/src/i18n.rs
+@@ -777,12 +777,10 @@ mod tests {
+         let ui: crate::UiState = serde_json::from_str(r#"{"language": "ja"}"#).unwrap();
+         // The Brazilian distribution only exposes pt-BR; unsupported saved languages fall back to it.
+         assert_eq!(ui.language, Language::PtBr);
+-        assert_eq!(
+-            crate::UiState::default().language,
+-            Language::PtBr,
+-            "the Brazilian distribution defaults to Portuguese regardless of the host locale"
+-        );
+-        assert_eq!(saved_language(&serde_json::json!({"language": "ja"})), Some(Language::Ja));
++        // The library default stays English; the desktop and web apps apply pt-BR at startup.
++        assert_eq!(crate::UiState::default().language, Language::En);
++        assert_eq!(crate::UiState::default().at_startup().language, Language::PtBr);
++        assert_eq!(saved_language(&serde_json::json!({"language": "ja"})), None);
+         assert_eq!(saved_language(&serde_json::json!({"language": "xx"})), None);
+         assert_eq!(saved_language(&serde_json::json!({})), None);
+     }
