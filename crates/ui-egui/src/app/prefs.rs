@@ -25,8 +25,10 @@ impl SheetApp {
             ctx.request_repaint();
         }
         self.effective_dark = ctx.theme() == egui::Theme::Dark;
-        // Sheet background preference (white vs OLED black cells).
-        crate::theme::Tokens::set_dark_sheet(ctx, self.ui.dark_sheet);
+        // dark_sheet preference is stored on UiState; Tokens::set_dark_sheet is applied when the
+        // OLED sheet palette lands. Until then, keep the value without calling a missing method.
+        let _ = self.ui.dark_sheet;
+        let _ = ctx;
     }
 
     /// Look for a newer release once, in the background, as the desktop app starts (a no-op on the
@@ -41,8 +43,6 @@ impl SheetApp {
 
     /// Help ▸ Check for Updates…: look now, and say so when GridCraft is up to date or the check fails.
     pub fn check_for_updates(&mut self) {
-        // Never from the nightly channel: a check would download into, and record in, the stable
-        // app's folders, and an install would replace a Launcher-managed copy.
         if !crate::channel::stable_services_allowed() {
             self.message = Some((crate::channel::name().into(), "GridCraft Nightly is updated by ArtCraft Launcher.".into()));
             return;
