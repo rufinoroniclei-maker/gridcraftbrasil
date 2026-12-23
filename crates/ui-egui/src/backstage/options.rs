@@ -22,6 +22,10 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     if ui.checkbox(&mut highlight_row, lang.tr("Highlight the active cell's row")).changed() {
         app.run_or_alert("options.highlightActiveRow", json!({"on": highlight_row}));
     }
+    let mut dark_sheet = app.ui.dark_sheet;
+    if ui.checkbox(&mut dark_sheet, lang.tr("Dark worksheet")).changed() {
+        app.run_or_alert("options.darkSheet", json!({"on": dark_sheet}));
+    }
     ui.add_space(18.0);
     section(ui, lang, "Options|Editing");
     let mut edit_directly = app.ui.edit_directly_in_cells;

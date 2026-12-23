@@ -309,6 +309,7 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
                 ("options.autoComplete", "Enable AutoComplete for cell values", "{on?: bool} (toggles without it) → {on}"),
                 ("options.editDirectlyInCells", "Edit cells on double-click", "{on?: bool} (toggles without it) → {on}"),
                 ("options.highlightActiveRow", "Highlight the active cell's row", "{on?: bool} (toggles without it) → {on}"),
+                ("options.darkSheet", "Dark worksheet", "{on?: bool} (toggles without it) → {on}"),
                 (
                     "options.agents",
                     "Agents",

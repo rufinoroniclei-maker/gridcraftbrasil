@@ -178,7 +178,7 @@ fn lenient_interface_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16
 impl Default for UiState {
     fn default() -> Self {
         UiState {
-            dark: false,
+            dark: true,
             system_theme: false,
             ribbon_tab: "Home".into(),
             ribbon_collapsed: false,

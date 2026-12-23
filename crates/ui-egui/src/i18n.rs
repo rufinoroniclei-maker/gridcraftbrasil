@@ -190,6 +190,7 @@ impl Language {
         match self {
             Self::Es => gridcraft_engine::formula::FormulaLocale::Es,
             Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl,
+            Self::PtBr => gridcraft_engine::formula::FormulaLocale::Pt,
             _ => gridcraft_engine::formula::FormulaLocale::En,
         }
     }

@@ -25,10 +25,7 @@ impl SheetApp {
             ctx.request_repaint();
         }
         self.effective_dark = ctx.theme() == egui::Theme::Dark;
-        // dark_sheet preference is stored on UiState; Tokens::set_dark_sheet is applied when the
-        // OLED sheet palette lands. Until then, keep the value without calling a missing method.
-        let _ = self.ui.dark_sheet;
-        let _ = ctx;
+        crate::theme::Tokens::set_dark_sheet(ctx, self.ui.dark_sheet && self.effective_dark);
     }
 
     /// Look for a newer release once, in the background, as the desktop app starts (a no-op on the

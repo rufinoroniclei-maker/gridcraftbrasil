@@ -77,9 +77,14 @@ pub fn ui_bold(size: f32) -> FontId {
 /// panics on a family that was never bound, so the installed branch is gated on
 /// [`crate::fonts::is_bound`] and never names a family egui hasn't been given.
 pub fn cell_family(name: &str, bold: bool, italic: bool) -> FontFamily {
-    let role = crate::fonts::role_key(name, bold, italic);
-    if crate::fonts::is_bound(&role) {
-        return FontFamily::Name(role.into());
+    let lower = name.to_ascii_lowercase();
+    // Calibri / Aptos use the cell role, which prefers Aptos Narrow (Office 365).
+    let office_default = lower.is_empty() || lower == "calibri" || lower.starts_with("aptos");
+    if !office_default {
+        let role = crate::fonts::role_key(name, bold, italic);
+        if crate::fonts::is_bound(&role) {
+            return FontFamily::Name(role.into());
+        }
     }
     let lower = name.to_ascii_lowercase();
     if lower.contains("courier") || lower.contains("mono") || lower.contains("consolas") {
@@ -359,6 +364,16 @@ pub(super) fn candidates(role: &str) -> Vec<(String, u32)> {
                     "DejaVuSans-BoldOblique.ttf",
                 ),
             };
+            // Aptos Narrow (Office 365) before Calibri: thinner digits and letters in cells.
+            let (aptos_win, aptos_mac) = match role {
+                "cell" => ("AptosNarrow.ttf", "Aptos Narrow.ttf"),
+                "cell-bold" => ("AptosNarrow-Bold.ttf", "Aptos Narrow Bold.ttf"),
+                "cell-italic" => ("AptosNarrow-Italic.ttf", "Aptos Narrow Italic.ttf"),
+                _ => ("AptosNarrow-BoldItalic.ttf", "Aptos Narrow Bold Italic.ttf"),
+            };
+            add(format!("{win}\\{aptos_win}"), 0);
+            add(format!("/Library/Fonts/{aptos_mac}"), 0);
+            add(home_fonts(aptos_mac), 0);
             // Calibri if the user has it installed system-wide (never from an Office bundle).
             add(format!("/Library/Fonts/{calibri_mac}"), 0);
             add(home_fonts(calibri_mac), 0);
