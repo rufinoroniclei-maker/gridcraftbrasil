@@ -80,7 +80,11 @@ pub fn system_font_dirs() -> Vec<PathBuf> {
             let root = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
             dirs.push(root.join("Fonts"));
             if let Some(l) = std::env::var_os("LOCALAPPDATA") {
-                dirs.push(PathBuf::from(l).join("Microsoft\\Windows\\Fonts"));
+                let local = PathBuf::from(l);
+                dirs.push(local.join("Microsoft\\Windows\\Fonts"));
+                // Microsoft 365 cloud fonts (including Aptos Narrow) are cached outside
+                // Windows\\Fonts under a per-family directory with opaque TTF filenames.
+                dirs.push(local.join("Microsoft\\FontCache\\4\\CloudFonts"));
             }
         } else {
             dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/fonts/TTF"].map(Into::into));
