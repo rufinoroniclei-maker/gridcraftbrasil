@@ -361,6 +361,10 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         let dark = theme == egui::Theme::Dark;
         let t = if dark { Tokens::dark() } else { Tokens::light() };
         let mut v = if dark { Visuals::dark() } else { Visuals::light() };
+        // The default sub-pixel glyph binning blends up to four fractional glyph positions.
+        // That helps kerning but visibly softens small spreadsheet text; Office-like cell
+        // rendering is crisper with pixel-hinted glyphs and binning disabled.
+        v.text_options.subpixel_binning = false;
         v.panel_fill = t.window;
         v.window_fill = t.menu_bg;
         v.extreme_bg_color = t.input_bg;
