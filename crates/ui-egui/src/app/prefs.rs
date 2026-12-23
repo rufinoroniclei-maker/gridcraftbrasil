@@ -25,6 +25,8 @@ impl SheetApp {
             ctx.request_repaint();
         }
         self.effective_dark = ctx.theme() == egui::Theme::Dark;
+        // Sheet background preference (white vs OLED black cells).
+        crate::theme::Tokens::set_dark_sheet(ctx, self.ui.dark_sheet);
     }
 
     /// Look for a newer release once, in the background, as the desktop app starts (a no-op on the
