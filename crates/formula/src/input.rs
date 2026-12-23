@@ -11,6 +11,8 @@ pub enum FormulaLocale {
     En,
     Es,
     Pl,
+    /// Brazilian Portuguese: SOMA, SE, PROCV, decimal commas, `;` args, `.` array columns.
+    Pt,
 }
 
 const SPANISH: &[(&str, &str)] = &[
@@ -33,6 +35,9 @@ const SPANISH: &[(&str, &str)] = &[
 ];
 
 mod pl;
+mod pt;
+mod ptbr_values;
+pub use ptbr_values::{ptbr_edit_text, ptbr_entry};
 
 impl FormulaLocale {
     /// `(English, localized)` function names; functions not listed keep their English name.
@@ -41,6 +46,7 @@ impl FormulaLocale {
             Self::En => &[],
             Self::Es => SPANISH,
             Self::Pl => pl::FUNCTIONS,
+            Self::Pt => pt::FUNCTIONS,
         }
     }
     /// Localized error values, shown and accepted (Spanish keeps the English spellings).
@@ -140,6 +146,7 @@ impl FormulaLocale {
             Self::En => ("TRUE", "FALSE"),
             Self::Es => ("VERDADERO", "FALSO"),
             Self::Pl => ("PRAWDA", "FAŁSZ"),
+            Self::Pt => ("VERDADEIRO", "FALSO"),
         }
     }
     pub fn list_separator(self) -> char {
@@ -149,7 +156,11 @@ impl FormulaLocale {
         if self == Self::En { '.' } else { ',' }
     }
     pub fn array_column_separator(self) -> char {
-        if self == Self::En { ',' } else { '\\' }
+        match self {
+            Self::En => ',',
+            Self::Pt => '.',
+            _ => '\\',
+        }
     }
     pub fn function_name(self, canonical: &str) -> &str {
         self.aliases().iter().find(|(en, _)| en.eq_ignore_ascii_case(canonical)).map(|(_, local)| *local).unwrap_or(canonical)
