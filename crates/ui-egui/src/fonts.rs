@@ -327,10 +327,20 @@ fn pick_face(faces: &[Face], bold: bool, italic: bool) -> Option<&Face> {
     .or_else(|| faces.first())
 }
 
-/// A stable key for a face's font data, one per file and index: every name a family is bound under
-/// (`Malgun Gothic`, `맑은 고딕`) shares the data instead of loading the file again.
+/// A stable key for a face's font data, one per file, index and weight: every name a family is
+/// bound under (`Malgun Gothic`, `맑은 고딕`) shares the data instead of loading the file again.
+/// Weight is part of the key so a variable font can pin Regular and Bold separately.
 fn face_key(face: &Face) -> String {
-    format!("fnt-src:{}:{}", face.path.display(), face.index)
+    format!("fnt-src:{}:{}:{}", face.path.display(), face.index, face.weight.round() as i32)
+}
+
+/// A variable font's default master is often heavier than the named cut. Pin `wght`
+/// so Regular stays 400 and Bold stays 700, the same instances Office 365 draws.
+pub(crate) fn pin_font_weight(fd: &mut egui::FontData, weight: f32) {
+    let Ok(tag) = <egui::epaint::text::Tag as std::str::FromStr>::from_str("wght") else { return };
+    if fd.variation_axes().iter().any(|axis| axis.tag == tag) {
+        fd.tweak.coords.push(tag, weight);
+    }
 }
 
 /// Bind one installed family's faces into `fonts` under `family` (the name the workbook uses), one
@@ -363,6 +373,7 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
                 let Some(bytes) = read_font(&face.path) else { continue };
                 let mut fd = egui::FontData::from_owned(bytes);
                 fd.index = face.index;
+                pin_font_weight(&mut fd, face.weight);
                 fonts.font_data.insert(key.clone(), std::sync::Arc::new(fd));
             }
             chain.push(key);

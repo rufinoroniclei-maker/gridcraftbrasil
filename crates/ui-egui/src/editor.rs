@@ -115,6 +115,35 @@ pub fn sheet_order(wb: &gridcraft_engine::model::Workbook) -> u64 {
     wb.sheets.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, sh| (h ^ sh.uid.get()).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+/// The function token immediately before the caret, and the byte index where it starts.
+/// Letters include pt-BR accents (`MÉDIA`, `NÃO`); a leading digit is a cell reference, not a name.
+fn function_token(before: &str) -> Option<(usize, &str)> {
+    let mut start = before.len();
+    for (i, c) in before.char_indices().rev() {
+        if c.is_alphanumeric() || c == '.' || c == '_' {
+            start = i;
+        } else {
+            break;
+        }
+    }
+    let word = before.get(start..)?;
+    if word.is_empty() || word.starts_with(|c: char| c.is_ascii_digit()) {
+        None
+    } else {
+        Some((start, word))
+    }
+}
+
+fn same_function_name(a: &str, b: &str) -> bool {
+    a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
+}
+
+fn function_name_has_prefix(name: &str, prefix: &str) -> bool {
+    let name: String = name.chars().flat_map(char::to_lowercase).collect();
+    let prefix: String = prefix.chars().flat_map(char::to_lowercase).collect();
+    name.starts_with(&prefix)
+}
+
 impl EditState {
     pub fn new(doc: u64, sheet: usize, cell: CellRef, text: String, enter_mode: bool, from_formula_bar: bool) -> EditState {
         let caret = text.chars().count();
@@ -385,15 +414,10 @@ impl EditState {
             return;
         }
         let before = self.text.get(..self.byte_caret()).unwrap_or("");
-        let word: String =
-            before.chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_').collect::<String>().chars().rev().collect();
-        if word.is_empty() || word.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            return;
-        }
-        let u = word.to_ascii_uppercase();
+        let Some((_, word)) = function_token(before) else { return };
         // Not after a column letter of a reference like A1 (digits follow) – fine either way.
-        self.autocomplete = names.iter().filter(|n| n.starts_with(&u)).take(12).cloned().collect();
-        if self.autocomplete.len() == 1 && self.autocomplete[0] == u {
+        self.autocomplete = names.iter().filter(|n| function_name_has_prefix(n, word)).take(12).cloned().collect();
+        if self.autocomplete.len() == 1 && same_function_name(&self.autocomplete[0], word) {
             self.autocomplete.clear();
         }
         self.ac_index = self.ac_index.min(self.autocomplete.len().saturating_sub(1));
@@ -402,17 +426,36 @@ impl EditState {
     /// Accepts the highlighted autocomplete entry: replaces the word and adds `(`.
     pub fn accept_autocomplete(&mut self) -> bool {
         let Some(name) = self.autocomplete.get(self.ac_index).cloned() else { return false };
+        self.replace_function_token(&name);
+        true
+    }
+
+    /// Tab on a fully typed function name (`=PROCV`, `=MÉDIA`): the popup is hidden once the
+    /// name is complete, but Excel still opens the call. Partial names stay on [`Self::accept_autocomplete`].
+    pub fn accept_typed_function(&mut self, names: &[String]) -> bool {
+        if self.accept_autocomplete() {
+            return true;
+        }
         let caret_b = self.byte_caret();
         let before = self.text.get(..caret_b).unwrap_or("");
-        let wlen: usize = before.chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_').map(char::len_utf8).sum();
-        let start = caret_b - wlen;
-        let (Some(a), Some(b)) = (self.text.get(..start), self.text.get(caret_b..)) else { return false };
+        let Some((_, word)) = function_token(before) else { return false };
+        let Some(name) = names.iter().find(|n| same_function_name(n, word)).cloned() else { return false };
+        self.replace_function_token(&name);
+        true
+    }
+
+    fn replace_function_token(&mut self, name: &str) {
+        let caret_b = self.byte_caret();
+        let before = self.text.get(..caret_b).unwrap_or("");
+        let Some((start, _)) = function_token(before) else { return };
+        let (Some(a), Some(b)) = (self.text.get(..start), self.text.get(caret_b..)) else { return };
         self.text = format!("{a}{name}({b}");
         self.caret = self.text.get(..start + name.len() + 1).map(|s| s.chars().count()).unwrap_or(0);
         self.autocomplete.clear();
         self.caret_to_end = false;
         self.sync_caret = true;
-        true
+        // The next arrow points at cells, including an edit that started in the formula bar.
+        self.enter_mode = true;
     }
 
     /// Ctrl+Shift+A, as in Excel: right after a function name, or after its `(`, inserts the
@@ -709,6 +752,29 @@ mod tests {
         assert_eq!(e.text, "=SUM(");
         let e = EditState::new(1, 0, CellRef::new(0, 0), "=IF(A1>0,SUM(B1,".into(), true, false);
         assert_eq!(e.current_function(), Some(("SUM".into(), 1)));
+    }
+
+    #[test]
+    fn tab_opens_a_fully_typed_function_including_portuguese_names() {
+        let names = vec!["PROCV".into(), "SOMA".into(), "SOMASE".into(), "MÉDIA".into()];
+        let mut e = EditState::new(1, 0, CellRef::new(0, 0), "=procv".into(), false, true);
+        e.caret = e.text.chars().count();
+        e.update_autocomplete(&names);
+        assert!(e.autocomplete.is_empty(), "a finished name hides the popup");
+        assert!(e.accept_typed_function(&names));
+        assert_eq!(e.text, "=PROCV(");
+        assert!(e.enter_mode, "arrows after Tab point at cells");
+
+        let mut e = EditState::new(1, 0, CellRef::new(0, 0), "=média".into(), false, true);
+        e.caret = e.text.chars().count();
+        e.update_autocomplete(&names);
+        assert!(e.accept_typed_function(&names));
+        assert_eq!(e.text, "=MÉDIA(");
+
+        let mut e = EditState::new(1, 0, CellRef::new(0, 0), "=nada".into(), false, true);
+        e.caret = e.text.chars().count();
+        assert!(!e.accept_typed_function(&names));
+        assert_eq!(e.text, "=nada");
     }
 
     #[test]

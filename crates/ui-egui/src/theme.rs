@@ -313,12 +313,12 @@ impl Tokens {
 
     /// Persist the sheet-background preference (true = black cells).
     pub fn set_dark_sheet(ctx: &egui::Context, dark_sheet: bool) {
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("gridcraft.dark_sheet"), dark_sheet));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("gridcraft.dark_sheet"), dark_sheet));
     }
 
     /// Whether the user asked for a black worksheet. Off keeps the sheet white.
     pub fn dark_sheet(ctx: &egui::Context) -> bool {
-        ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gridcraft.dark_sheet"))).unwrap_or(false)
+        ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("gridcraft.dark_sheet"))).unwrap_or(false)
     }
 
     /// The ring around a focused control on a popup or menu surface. The sheet's own focus colour
@@ -361,9 +361,12 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         let dark = theme == egui::Theme::Dark;
         let t = if dark { Tokens::dark() } else { Tokens::light() };
         let mut v = if dark { Visuals::dark() } else { Visuals::light() };
-        // egui's dark-mode default thickens glyph coverage, which is meant for light text on a
-        // dark ground. The atlas is shared with the white worksheet, where it makes every face
-        // look bold, so both themes keep the rasterizer's coverage as it is.
+        // Excel (Office 365) draws with DirectWrite's natural mode: the designer's
+        // outlines, not a pixel grid. egui's hinter snaps stems onto whole pixels,
+        // which widens every face (they read as bold) and leaves the curves pixelated.
+        // Dark mode's coverage boost does the same on the shared atlas. Both stay off
+        // so Aptos Narrow, Calibri and the rest keep their real weight and shape.
+        v.text_options.font_hinting = false;
         v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Off;
         v.panel_fill = t.window;
         v.window_fill = t.menu_bg;
@@ -521,6 +524,7 @@ mod contrast_tests {
         for theme in [egui::Theme::Light, egui::Theme::Dark] {
             let options = ctx.style_of(theme).visuals.text_options;
             assert_eq!(options.color_transfer_function, egui::epaint::FontColorTransferFunction::Off, "{theme:?}");
+            assert!(!options.font_hinting, "{theme:?}: pixel-grid hinting widens every face");
             assert!(options.subpixel_binning, "{theme:?}: without it the letter spacing turns uneven");
         }
     }
