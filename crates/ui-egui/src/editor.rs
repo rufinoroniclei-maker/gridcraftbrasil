@@ -127,11 +127,7 @@ fn function_token(before: &str) -> Option<(usize, &str)> {
         }
     }
     let word = before.get(start..)?;
-    if word.is_empty() || word.starts_with(|c: char| c.is_ascii_digit()) {
-        None
-    } else {
-        Some((start, word))
-    }
+    if word.is_empty() || word.starts_with(|c: char| c.is_ascii_digit()) { None } else { Some((start, word)) }
 }
 
 fn same_function_name(a: &str, b: &str) -> bool {
