@@ -354,16 +354,18 @@ pub(crate) fn tune_face(fd: &mut egui::FontData, weight: f32, narrow: bool) {
     apply_light_hinting(fd);
 }
 
-/// Light hinting and the text optical size for every face: the designer's outlines, snapped only
-/// enough to stop looking pixelated, never the pixel-grid fit that thickens stems. Applied to
-/// every loaded face so the ribbon, formula bar and cells share one resolution and weight.
+/// Hinting for 1080p at 100%: normal mode snaps stems to whole pixels, and
+/// dropping linear metrics lets the hinter fit horizontally for crisper
+/// vertical stems. egui positions from the shaper's advances, so spacing
+/// stays the designer's — faces do not read as bold, and the sheet and
+/// menus stop looking pixelated.
 pub(crate) fn apply_light_hinting(fd: &mut egui::FontData) {
     pin_axis(fd, "opsz", 11.0);
     fd.tweak.hinting = Some(true);
     fd.tweak.hinting_target = egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting {
-        light: true,
+        light: false,
         symmetric_rendering: false,
-        preserve_linear_metrics: true,
+        preserve_linear_metrics: false,
     });
 }
 
