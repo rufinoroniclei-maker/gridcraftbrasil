@@ -201,7 +201,7 @@ fn load_prefs(app: &mut SheetApp) {
     // ...and its light or dark appearance (#239), until a theme is chosen and saved in ui.json.
     app.ui.system_theme = true;
     // First run: follow the desktop's regional formats (dates, currency, separators).
-    if let Some(tag) = sys_locale::get_locale() {
+    if let Some(tag) = gridcraft_ui_egui::i18n::system_locale_tag() {
         let region = gridcraft_engine::lookup_region(&tag);
         app.session.prefs.region = region.tag.into();
         if region.tag == "pt-BR" {
