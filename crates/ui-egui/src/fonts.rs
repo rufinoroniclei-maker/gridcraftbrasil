@@ -339,14 +339,25 @@ fn axis_tag(name: &str) -> Option<egui::epaint::text::Tag> {
     <egui::epaint::text::Tag as std::str::FromStr>::from_str(name).ok()
 }
 
-/// Office 365 draws the named instance, lightly hinted: Regular 400, Narrow at width 75, and the
+/// Office 365 draws the named instance, lightly hinted: Regular 400, Narrow at width 70, and the
 /// text optical size rather than a display master. Full pixel-grid hinting is what makes every
-/// face look bold; leaving hinting off is what leaves the ribbon pixelated.
+/// face look bold; leaving hinting off is what leaves the ribbon pixelated. The width pin is only
+/// for Aptos Narrow — Calibri and other faces keep their natural width so the two stay distinct.
 pub(crate) fn tune_face(fd: &mut egui::FontData, weight: f32, narrow: bool) {
     pin_axis(fd, "wght", weight);
     if narrow {
-        pin_axis(fd, "wdth", 75.0);
+        // 70 is clearly narrower than Calibri's natural width (~100) and matches Office 365's
+        // Aptos Narrow cut more closely than 75, which still read as the same face.
+        pin_axis(fd, "wdth", 70.0);
     }
+    pin_axis(fd, "opsz", 11.0);
+    apply_light_hinting(fd);
+}
+
+/// Light hinting and the text optical size for every face: the designer's outlines, snapped only
+/// enough to stop looking pixelated, never the pixel-grid fit that thickens stems. Applied to
+/// every loaded face so the ribbon, formula bar and cells share one resolution and weight.
+pub(crate) fn apply_light_hinting(fd: &mut egui::FontData) {
     pin_axis(fd, "opsz", 11.0);
     fd.tweak.hinting = Some(true);
     fd.tweak.hinting_target = egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting {

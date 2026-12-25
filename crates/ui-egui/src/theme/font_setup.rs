@@ -569,6 +569,25 @@ pub(super) fn font_definitions_impl(
     // Only families egui still has data for count as bound (a dropped face can empty a chain).
     bound.retain(|f| fonts.families.get(&FontFamily::Name(f.as_str().into())).is_some_and(|c| !c.is_empty()));
     crate::fonts::set_bound(bound);
+    // Every face gets the light hinting and text optical size, including the bundled and craft
+    // faces that never went through `tune_face`. Aptos Narrow already has its width pin; this
+    // pass only adds the shared resolution and weight correction. The macOS Helvetica Neue Bold
+    // exception (no hinting, #1184) is re-applied after, so the global pass does not undo it.
+    let keys: Vec<String> = fonts.font_data.keys().cloned().collect();
+    for key in keys {
+        if let Some(arc) = fonts.font_data.get(&key).cloned() {
+            let mut fd = (*arc).clone();
+            crate::fonts::apply_light_hinting(&mut fd);
+            fonts.font_data.insert(key, std::sync::Arc::new(fd));
+        }
+    }
+    if cfg!(target_os = "macos")
+        && let Some(arc) = fonts.font_data.get(&format!("sys-{UI_BOLD}")).cloned()
+    {
+        let mut fd = (*arc).clone();
+        fd.tweak.hinting = Some(false);
+        fonts.font_data.insert(format!("sys-{UI_BOLD}"), std::sync::Arc::new(fd));
+    }
     fonts
 }
 
@@ -589,10 +608,16 @@ fn build_role_chain(
     let mut chain: Vec<String> = Vec::new();
     let loaded = if system { try_load(&refs) } else { None };
     if let Some(mut fd) = loaded {
-        // Light hinting keeps the designer's width (Aptos Narrow stays narrow, Calibri stays
-        // Calibri) and snaps only enough for the ribbon to stop looking pixelated.
+        // Light hinting keeps the designer's width and snaps only enough for the ribbon to stop
+        // looking pixelated. The narrow width pin is only for Aptos Narrow — Calibri and the
+        // other cell fallbacks keep their natural width so the two faces stay distinct.
         let weight = if role.contains("bold") { 700.0 } else { 400.0 };
-        crate::fonts::tune_face(&mut fd, weight, role == CELL || role.starts_with("cell-"));
+        let narrow = role.starts_with("cell")
+            && refs.iter().find(|(p, _)| std::path::Path::new(p).exists()).is_some_and(|(p, _)| {
+                let lower = p.to_ascii_lowercase();
+                lower.contains("aptos") && lower.contains("narrow")
+            });
+        crate::fonts::tune_face(&mut fd, weight, narrow);
         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.
         if cfg!(target_os = "macos") && role == UI_BOLD {
