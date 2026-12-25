@@ -200,6 +200,14 @@ fn load_prefs(app: &mut SheetApp) {
     app.ui.language = gridcraft_ui_egui::i18n::Language::system();
     // ...and its light or dark appearance (#239), until a theme is chosen and saved in ui.json.
     app.ui.system_theme = true;
+    // First run: follow the desktop's regional formats (dates, currency, separators).
+    if let Some(tag) = sys_locale::get_locale() {
+        let region = gridcraft_engine::lookup_region(&tag);
+        app.session.prefs.region = region.tag.into();
+        if region.tag == "pt-BR" {
+            app.session.prefs.default_accounting_currency = "BRL".into();
+        }
+    }
     let Some(dir) = config_dir() else { return };
     if let Ok(b) = std::fs::read(dir.join("ui.json"))
         && let Ok(ui) = serde_json::from_slice::<gridcraft_ui_egui::UiState>(&b)

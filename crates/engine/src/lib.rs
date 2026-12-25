@@ -699,6 +699,11 @@ pub fn find_region(tag: &str) -> Result<&'static gridcraft_core::Region> {
     })
 }
 
+/// The region for a system locale tag (`pt-BR`, `pt_BR.UTF-8`, `pt`), falling back to en-US.
+pub fn lookup_region(tag: &str) -> &'static gridcraft_core::Region {
+    gridcraft_core::region::lookup(tag)
+}
+
 impl Session {
     /// Create an empty session with canonical defaults and no launch override.
     pub fn new() -> Session {
