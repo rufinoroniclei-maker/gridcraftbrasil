@@ -265,7 +265,7 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[Ran
         if let Some(f) = lk.fill {
             p.rect_filled(rect.expand(0.0), 0.0, f);
         } else if merge.is_some() {
-            p.rect_filled(rect.shrink(0.5), 0.0, Color32::WHITE);
+            p.rect_filled(rect.shrink(0.5), 0.0, q.tokens.grid_bg);
         }
         looks.push((anchor, rect, lk, cfl));
     }
@@ -446,7 +446,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     if text.is_empty() {
         return;
     }
-    let color = ncolor.unwrap_or(lk.text_color);
+    let color = ncolor.unwrap_or(super::cell_paint::contrasted_text(st.font.color, lk.text_color, lk.fill, t.grid_bg));
     let direction = crate::text_direction::cell_direction(st.align.reading_order, &text);
     let halign = match st.align.h {
         HAlign::General => match v {

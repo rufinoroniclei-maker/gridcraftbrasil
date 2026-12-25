@@ -154,6 +154,48 @@ fn shift_f8_add_to_selection_builds_areas_with_arrow_keys() {
     assert_eq!(selection_a1(&h), "D3", "with the mode off an arrow drops the areas");
 }
 
+fn typed(h: &mut Harness, text: &str) {
+    h.input_mut().events.push(Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+fn draft(h: &Harness) -> String {
+    h.state().editor.as_ref().expect("still editing").text.clone()
+}
+
+#[test]
+fn ctrl_shift_arrow_selects_a_range_while_typing_a_formula() {
+    let mut h = harness(book("A4"));
+    typed(&mut h, "=");
+    typed(&mut h, "SUM(");
+    key(&mut h, Key::ArrowUp, Modifiers::NONE);
+    assert_eq!(draft(&h), "=SUM(A3");
+    key(&mut h, Key::ArrowUp, CTRL_SHIFT);
+    assert_eq!(draft(&h), "=SUM(A1:A3");
+}
+
+#[test]
+fn f2_lets_ctrl_shift_arrow_point_in_an_edit_that_started_in_edit_mode() {
+    let mut h = harness(book("A4"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    typed(&mut h, "=SUM(");
+    key(&mut h, Key::F2, Modifiers::NONE);
+    key(&mut h, Key::ArrowUp, Modifiers::NONE);
+    key(&mut h, Key::ArrowUp, CTRL_SHIFT);
+    assert_eq!(draft(&h), "=SUM(A1:A3");
+}
+
+#[test]
+fn ctrl_shift_arrow_in_edit_mode_still_selects_text() {
+    let mut h = harness(book("A4"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    typed(&mut h, "=SUM(");
+    key(&mut h, Key::ArrowLeft, CTRL_SHIFT);
+    let editor = h.state().editor.as_ref().expect("still editing");
+    assert_eq!(editor.text, "=SUM(");
+    assert_ne!(editor.anchor, editor.caret);
+}
+
 #[test]
 fn editing_a_cell_ends_the_selection_mode() {
     let mut h = harness(book("A1"));

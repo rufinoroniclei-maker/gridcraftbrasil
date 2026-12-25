@@ -332,7 +332,7 @@ fn active_input(app: &SheetApp) -> String {
             // A legacy array formula shows in braces (`{=A1:A2*2}`), as `Cell::bar_text` does.
             if f.array.is_some() { format!("{{{shown}}}") } else { shown }
         } else {
-            gridcraft_engine::display::edit_text(&d.wb, sh, a)
+            crate::formula_locale::edit_text(&d.wb, sh, a, app.ui.language.formula_locale())
         };
     }
     String::new()
@@ -638,6 +638,20 @@ fn show_edit<'t>(
         .show(ui)
 }
 
+/// In-cell editor ink. Automatic text follows the cell: dark sheet or dark fill reads light,
+/// a light fill stays black. An explicit font colour is kept.
+fn editing_ink(app: &SheetApp, ed: &crate::editor::EditState, sheet_bg: egui::Color32) -> egui::Color32 {
+    let fallback = theme::readable_ink(sheet_bg);
+    let Some(doc) = app.session.active().filter(|d| d.uid == ed.doc) else { return fallback };
+    let Some(sh) = doc.wb.sheet(ed.sheet) else { return fallback };
+    let st = doc.wb.styles.get(sh.style_id(ed.cell));
+    let fill = match st.fill.pattern {
+        gridcraft_engine::model::PatternType::Solid => st.fill.fg.resolve(&doc.wb.theme).map(theme::color32),
+        _ => None,
+    };
+    st.font.color.resolve(&doc.wb.theme).map(theme::color32).unwrap_or_else(|| theme::readable_ink(fill.unwrap_or(sheet_bg)))
+}
+
 /// The text editor used in the cell and in the formula bar (they share `app.editor`). It shows
 /// `max_height` of text and scrolls beyond that, keeping the caret in view.
 pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: FontId, multiline: bool, width: f32, max_height: f32) -> EditorInfo {
@@ -658,7 +672,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: 
     let refs = formula_refs(&ed.text);
     let t = Tokens::get(ui.ctx());
     let on_sheet = id == egui::Id::unique("gridcraft.cell_editor");
-    let cell_text_color = if on_sheet { t.cell_text } else { t.text };
+    let cell_text_color = if on_sheet { editing_ink(app, &ed, t.grid_bg) } else { t.text };
     let font2 = font.clone();
     let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
     let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
@@ -833,7 +847,7 @@ fn editor_shortcuts(
     }
     // Ctrl+Alt+Shift+P turns the edit into Python code.
     outcome.to_python = ui.input_mut(take_python_shortcut);
-    let (action, cancel, py_trigger) = editor_confirm_keys(ui, ed);
+    let (action, cancel, py_trigger) = editor_confirm_keys(app, ui, ed);
     outcome.action = action;
     outcome.cancel = cancel;
     outcome.to_python |= py_trigger;
@@ -846,7 +860,7 @@ fn editor_shortcuts(
 
 /// Enter, Tab, Esc and their variants: the move to make, whether the edit is cancelled, and
 /// whether `=PY` then Tab starts Python mode.
-fn editor_confirm_keys(ui: &mut egui::Ui, ed: &mut crate::editor::EditState) -> (Option<EditorAction>, bool, bool) {
+fn editor_confirm_keys(app: &SheetApp, ui: &mut egui::Ui, ed: &mut crate::editor::EditState) -> (Option<EditorAction>, bool, bool) {
     let (enter, tab, esc, alt_enter, cmd_enter, ctrl_shift_enter, shift) = ui.input_mut(|i| {
         let m = i.modifiers;
         let alt_enter = i.consume_key(egui::Modifiers::ALT, Key::Enter) || i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::ALT, Key::Enter);
@@ -871,6 +885,9 @@ fn editor_confirm_keys(ui: &mut egui::Ui, ed: &mut crate::editor::EditState) -> 
         None
     } else if !ed.autocomplete.is_empty() && tab {
         ed.accept_autocomplete();
+        None
+    } else if tab && !shift && ed.accept_typed_function(&completion_names(app, ed)) {
+        // `=PROCV` then Tab opens `=PROCV(` even though the popup closed on the exact name.
         None
     } else if enter {
         Some((if shift { -1 } else { 1 }, 0, false, false))
@@ -928,8 +945,9 @@ fn editor_arrow_keys(
         arrow.is_some_and(|(k, _)| k == Key::ArrowLeft),
         arrow.is_some_and(|(k, _)| k == Key::ArrowRight),
     );
-    let (shift, jump) = arrow.map_or((false, false), |(_, m)| (m.shift, m.command));
-    if (up || down) && !shift && ed.list_open() {
+    let (shift, jump) = arrow.map_or((false, false), |(_, m)| (m.shift, m.command || m.ctrl));
+    let plain = !shift && !jump;
+    if (up || down) && plain && ed.list_open() {
         // The searched validation list takes Up/Down, even in Enter mode.
         ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::NONE, Key::ArrowUp);
@@ -938,7 +956,7 @@ fn editor_arrow_keys(
         ed.list_step(down);
         return (action, false);
     }
-    if (up || down) && !ed.autocomplete.is_empty() {
+    if (up || down) && plain && !ed.autocomplete.is_empty() {
         ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::NONE, Key::ArrowUp);
             i.consume_key(egui::Modifiers::NONE, Key::ArrowDown);
@@ -947,7 +965,7 @@ fn editor_arrow_keys(
         ed.ac_index = if down { (ed.ac_index + 1) % n } else { (ed.ac_index + n - 1) % n };
         return (action, false);
     }
-    if !ed.enter_mode || (!up && !down && !left && !right) || ed.from_formula_bar {
+    if !ed.enter_mode || (!up && !down && !left && !right) {
         return (action, false);
     }
     let (dr, dc) = if up {
@@ -966,9 +984,14 @@ fn editor_arrow_keys(
         // extends the pointed range there, as the same keys do on the selection.
         ui.input_mut(|i| {
             for key in [Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight] {
-                for modifiers in
-                    [egui::Modifiers::NONE, egui::Modifiers::SHIFT, egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT]
-                {
+                for modifiers in [
+                    egui::Modifiers::NONE,
+                    egui::Modifiers::SHIFT,
+                    egui::Modifiers::COMMAND,
+                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                    egui::Modifiers::CTRL,
+                    egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                ] {
                     i.consume_key(modifiers, key);
                 }
             }
@@ -982,6 +1005,12 @@ fn editor_arrow_keys(
 }
 
 fn editor_other_shortcuts(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, ed: &mut crate::editor::EditState) {
+    // F2 while editing a formula switches between moving the text caret and pointing at cells,
+    // as in Excel. Shift+F2 and Ctrl+F2 are other commands.
+    if ed.is_formula() && ui.input_mut(|i| !i.modifiers.shift && !i.modifiers.command && i.consume_key(egui::Modifiers::NONE, Key::F2)) {
+        ed.enter_mode = !ed.enter_mode;
+        app.session.mode = if ed.enter_mode { gridcraft_engine::Mode::Enter } else { gridcraft_engine::Mode::Edit };
+    }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F4)) {
         cycle_anchor(ed);
     }
@@ -1103,6 +1132,15 @@ fn cycle_anchor(ed: &mut crate::editor::EditState) {
             return;
         }
     }
+}
+
+fn completion_names(app: &SheetApp, ed: &crate::editor::EditState) -> Vec<String> {
+    function_names()
+        .iter()
+        .map(|name| {
+            app.session.active().map(|d| crate::formula_locale::completion_name(name, ed.locale, &d.wb, ed.sheet)).unwrap_or(name).to_string()
+        })
+        .collect()
 }
 
 fn function_names() -> Vec<String> {

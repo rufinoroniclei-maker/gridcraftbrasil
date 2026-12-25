@@ -77,14 +77,9 @@ pub fn ui_bold(size: f32) -> FontId {
 /// panics on a family that was never bound, so the installed branch is gated on
 /// [`crate::fonts::is_bound`] and never names a family egui hasn't been given.
 pub fn cell_family(name: &str, bold: bool, italic: bool) -> FontFamily {
-    let lower = name.to_ascii_lowercase();
-    // Calibri / Aptos use the cell role, which prefers Aptos Narrow (Office 365).
-    let office_default = lower.is_empty() || lower == "calibri" || lower.starts_with("aptos");
-    if !office_default {
-        let role = crate::fonts::role_key(name, bold, italic);
-        if crate::fonts::is_bound(&role) {
-            return FontFamily::Name(role.into());
-        }
+    let role = crate::fonts::role_key(name, bold, italic);
+    if crate::fonts::is_bound(&role) {
+        return FontFamily::Name(role.into());
     }
     let lower = name.to_ascii_lowercase();
     if lower.contains("courier") || lower.contains("mono") || lower.contains("consolas") {
@@ -364,12 +359,25 @@ pub(super) fn candidates(role: &str) -> Vec<(String, u32)> {
                     "DejaVuSans-BoldOblique.ttf",
                 ),
             };
-            // Aptos Narrow (Office 365) before Calibri: thinner digits and letters in cells.
+            // Aptos Narrow is Excel's default worksheet face. Office 365 keeps cloud fonts
+            // in a private cache with numeric filenames, so prefer the scanned family faces
+            // before trying the conventional names used by locally installed font packages.
+            let (aptos_weight, aptos_italic) = match role {
+                "cell" => (400.0, false),
+                "cell-bold" => (700.0, false),
+                "cell-italic" => (400.0, true),
+                _ => (700.0, true),
+            };
+            for face in crate::fonts::faces_of("Aptos Narrow") {
+                if face.weight == aptos_weight && face.italic == aptos_italic {
+                    add(face.path.to_string_lossy().into_owned(), face.index);
+                }
+            }
             let (aptos_win, aptos_mac) = match role {
-                "cell" => ("AptosNarrow.ttf", "Aptos Narrow.ttf"),
-                "cell-bold" => ("AptosNarrow-Bold.ttf", "Aptos Narrow Bold.ttf"),
-                "cell-italic" => ("AptosNarrow-Italic.ttf", "Aptos Narrow Italic.ttf"),
-                _ => ("AptosNarrow-BoldItalic.ttf", "Aptos Narrow Bold Italic.ttf"),
+                "cell" => ("Aptos-Narrow.ttf", "Aptos Narrow.ttf"),
+                "cell-bold" => ("Aptos-Narrow-Bold.ttf", "Aptos Narrow Bold.ttf"),
+                "cell-italic" => ("Aptos-Narrow-Italic.ttf", "Aptos Narrow Italic.ttf"),
+                _ => ("Aptos-Narrow-Bold-Italic.ttf", "Aptos Narrow Bold Italic.ttf"),
             };
             add(format!("{win}\\{aptos_win}"), 0);
             add(format!("/Library/Fonts/{aptos_mac}"), 0);
@@ -561,6 +569,25 @@ pub(super) fn font_definitions_impl(
     // Only families egui still has data for count as bound (a dropped face can empty a chain).
     bound.retain(|f| fonts.families.get(&FontFamily::Name(f.as_str().into())).is_some_and(|c| !c.is_empty()));
     crate::fonts::set_bound(bound);
+    // Every face gets the light hinting and text optical size, including the bundled and craft
+    // faces that never went through `tune_face`. Aptos Narrow already has its width pin; this
+    // pass only adds the shared resolution and weight correction. The macOS Helvetica Neue Bold
+    // exception (no hinting, #1184) is re-applied after, so the global pass does not undo it.
+    let keys: Vec<String> = fonts.font_data.keys().cloned().collect();
+    for key in keys {
+        if let Some(arc) = fonts.font_data.get(&key).cloned() {
+            let mut fd = (*arc).clone();
+            crate::fonts::apply_light_hinting(&mut fd);
+            fonts.font_data.insert(key, std::sync::Arc::new(fd));
+        }
+    }
+    if cfg!(target_os = "macos")
+        && let Some(arc) = fonts.font_data.get(&format!("sys-{UI_BOLD}")).cloned()
+    {
+        let mut fd = (*arc).clone();
+        fd.tweak.hinting = Some(false);
+        fonts.font_data.insert(format!("sys-{UI_BOLD}"), std::sync::Arc::new(fd));
+    }
     fonts
 }
 
@@ -581,6 +608,16 @@ fn build_role_chain(
     let mut chain: Vec<String> = Vec::new();
     let loaded = if system { try_load(&refs) } else { None };
     if let Some(mut fd) = loaded {
+        // Light hinting keeps the designer's width and snaps only enough for the ribbon to stop
+        // looking pixelated. The narrow width pin is only for Aptos Narrow — Calibri and the
+        // other cell fallbacks keep their natural width so the two faces stay distinct.
+        let weight = if role.contains("bold") { 700.0 } else { 400.0 };
+        let narrow = role.starts_with("cell")
+            && refs.iter().find(|(p, _)| std::path::Path::new(p).exists()).is_some_and(|(p, _)| {
+                let lower = p.to_ascii_lowercase();
+                lower.contains("aptos") && lower.contains("narrow")
+            });
+        crate::fonts::tune_face(&mut fd, weight, narrow);
         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.
         if cfg!(target_os = "macos") && role == UI_BOLD {

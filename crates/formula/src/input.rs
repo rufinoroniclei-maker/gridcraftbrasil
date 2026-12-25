@@ -290,6 +290,46 @@ impl Bindings {
     }
 }
 
+/// The aggregations GROUPBY and PIVOTBY take as a bare name (`SOMA` for `SUM`), alone or stacked
+/// with HSTACK/VSTACK. Other names stay as typed: they are references.
+fn translate_aggregation(expr: &mut Expr, locale: FormulaLocale, known_name: &impl Fn(&str) -> bool, bindings: &Bindings, display: bool) {
+    const AGGREGATIONS: &[&str] = &[
+        "SUM",
+        "PERCENTOF",
+        "AVERAGE",
+        "MEDIAN",
+        "COUNT",
+        "COUNTA",
+        "MAX",
+        "MIN",
+        "PRODUCT",
+        "ARRAYTOTEXT",
+        "CONCAT",
+        "STDEV.S",
+        "STDEV.P",
+        "VAR.S",
+        "VAR.P",
+        "MODE.SNGL",
+    ];
+    match expr {
+        Expr::Name(name) if !bindings.contains(name) && !known_name(name) => {
+            let canonical = if display { name.as_str() } else { locale.canonical_name(name) };
+            if let Some(found) = AGGREGATIONS.iter().find(|f| f.eq_ignore_ascii_case(canonical)) {
+                let shown = if display { locale.function_name(found) } else { found };
+                if !display || (!bindings.contains(shown) && !known_name(shown)) {
+                    *name = shown.to_string();
+                }
+            }
+        }
+        Expr::Call(function, args) if ["HSTACK", "VSTACK"].contains(&locale.canonical_name(function)) => {
+            for arg in args {
+                translate_aggregation(arg, locale, known_name, bindings, display);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn normalize(
     expr: &mut Expr,
     locale: FormulaLocale,
@@ -345,8 +385,14 @@ fn normalize(
         }
         Expr::Call(name, args) => {
             let alias = if display { locale.function_name(name) } else { locale.canonical_name(name) };
+            let summarizes = ["GROUPBY", "PIVOTBY"].iter().any(|f| f.eq_ignore_ascii_case(name) || f.eq_ignore_ascii_case(alias));
             if !bound(name, bindings) && (!display || !bound(alias, bindings)) {
                 *name = alias.to_string();
+            }
+            if summarizes {
+                for arg in args.iter_mut() {
+                    translate_aggregation(arg, locale, known_name, bindings, display);
+                }
             }
             for arg in args {
                 normalize(arg, locale, known_name, bindings, depth + 1, display)?;

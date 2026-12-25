@@ -176,14 +176,7 @@ impl Language {
     /// The system's preferred interface language, best effort; English when it is unknown or
     /// unsupported. Used as the first-run default while nothing is saved.
     pub fn system() -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            sys_locale::get_locale().and_then(|tag| Self::from_tag(&tag)).unwrap_or(Self::En)
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            web_sys::window().and_then(|window| window.navigator().language()).and_then(|tag| Self::from_tag(&tag)).unwrap_or(Self::En)
-        }
+        system_locale_tag().and_then(|tag| Self::from_tag(&tag)).unwrap_or(Self::En)
     }
 
     pub fn formula_locale(self) -> gridcraft_engine::formula::FormulaLocale {
@@ -272,6 +265,18 @@ impl Language {
             Self::PtBr => Some((pt_functions::DESCRIPTIONS, pt_functions::ARGUMENTS)),
             _ => None,
         }
+    }
+}
+
+/// The raw system locale tag (`pt-BR`, `en-US`), if the host reports one.
+pub fn system_locale_tag() -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        sys_locale::get_locale()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().and_then(|w| w.navigator().language()).map(|t| t.to_string())
     }
 }
 

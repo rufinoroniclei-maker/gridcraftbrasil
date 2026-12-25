@@ -80,7 +80,11 @@ pub fn system_font_dirs() -> Vec<PathBuf> {
             let root = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
             dirs.push(root.join("Fonts"));
             if let Some(l) = std::env::var_os("LOCALAPPDATA") {
-                dirs.push(PathBuf::from(l).join("Microsoft\\Windows\\Fonts"));
+                let local = PathBuf::from(l);
+                dirs.push(local.join("Microsoft\\Windows\\Fonts"));
+                // Microsoft 365 cloud fonts (including Aptos Narrow) are cached outside
+                // Windows\\Fonts under a per-family directory with opaque TTF filenames.
+                dirs.push(local.join("Microsoft\\FontCache\\4\\CloudFonts"));
             }
         } else {
             dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/fonts/TTF"].map(Into::into));
@@ -323,10 +327,56 @@ fn pick_face(faces: &[Face], bold: bool, italic: bool) -> Option<&Face> {
     .or_else(|| faces.first())
 }
 
-/// A stable key for a face's font data, one per file and index: every name a family is bound under
-/// (`Malgun Gothic`, `맑은 고딕`) shares the data instead of loading the file again.
-fn face_key(face: &Face) -> String {
-    format!("fnt-src:{}:{}", face.path.display(), face.index)
+/// A stable key for a face's font data, one per file, index, weight and width cut. Every name a
+/// family is bound under (`Malgun Gothic`, `맑은 고딕`) shares the data. Narrow is part of the key
+/// so Aptos Narrow can pin its width without changing Calibri loaded from another file, and so
+/// two cuts of one variable file do not share one set of coordinates.
+fn face_key(face: &Face, narrow: bool) -> String {
+    format!("fnt-src:{}:{}:{}:{}", face.path.display(), face.index, face.weight.round() as i32, if narrow { "n" } else { "r" })
+}
+
+fn axis_tag(name: &str) -> Option<egui::epaint::text::Tag> {
+    <egui::epaint::text::Tag as std::str::FromStr>::from_str(name).ok()
+}
+
+/// Office 365 draws the named instance, lightly hinted: Regular 400, Narrow at width 70, and the
+/// text optical size rather than a display master. Full pixel-grid hinting is what makes every
+/// face look bold; leaving hinting off is what leaves the ribbon pixelated. The width pin is only
+/// for Aptos Narrow — Calibri and other faces keep their natural width so the two stay distinct.
+pub(crate) fn tune_face(fd: &mut egui::FontData, weight: f32, narrow: bool) {
+    pin_axis(fd, "wght", weight);
+    if narrow {
+        // 70 is clearly narrower than Calibri's natural width (~100) and matches Office 365's
+        // Aptos Narrow cut more closely than 75, which still read as the same face.
+        pin_axis(fd, "wdth", 70.0);
+    }
+    pin_axis(fd, "opsz", 11.0);
+    apply_light_hinting(fd);
+}
+
+/// Hinting for 1080p at 100%: normal mode snaps stems to whole pixels, and
+/// dropping linear metrics lets the hinter fit horizontally for crisper
+/// vertical stems. egui positions from the shaper's advances, so spacing
+/// stays the designer's — faces do not read as bold, and the sheet and
+/// menus stop looking pixelated.
+pub(crate) fn apply_light_hinting(fd: &mut egui::FontData) {
+    pin_axis(fd, "opsz", 11.0);
+    fd.tweak.hinting = Some(true);
+    fd.tweak.hinting_target = egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting {
+        light: false,
+        symmetric_rendering: false,
+        preserve_linear_metrics: false,
+    });
+}
+
+fn pin_axis(fd: &mut egui::FontData, name: &str, value: f32) {
+    let Some(tag) = axis_tag(name) else { return };
+    let Some(axis) = fd.variation_axes().into_iter().find(|axis| axis.tag == tag) else { return };
+    fd.tweak.coords.push(tag, axis.range.clamp(value));
+}
+
+fn wants_narrow(family: &str) -> bool {
+    family.to_ascii_lowercase().contains("narrow")
 }
 
 /// Bind one installed family's faces into `fonts` under `family` (the name the workbook uses), one
@@ -349,9 +399,10 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
         let mut chain: Vec<String> = Vec::new();
         // The face the role's text is actually drawn in: the first one whose file could be read.
         let mut drawn: Option<&Face> = None;
+        let narrow = wants_narrow(family);
         for face in [Some(primary), pick_face(faces, false, false)] {
             let Some(face) = face else { continue };
-            let key = face_key(face);
+            let key = face_key(face, narrow);
             if chain.contains(&key) {
                 continue;
             }
@@ -359,6 +410,7 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
                 let Some(bytes) = read_font(&face.path) else { continue };
                 let mut fd = egui::FontData::from_owned(bytes);
                 fd.index = face.index;
+                tune_face(&mut fd, face.weight, narrow);
                 fonts.font_data.insert(key.clone(), std::sync::Arc::new(fd));
             }
             chain.push(key);
@@ -367,9 +419,9 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
         let Some(drawn) = drawn else { continue };
         // Imitate what the drawn face lacks: italic when it is upright; bold when it is the family's
         // plain face (the family has no bold of its own, or the bold file couldn't be read).
-        let own_bold = pick_face(faces, false, italic).is_none_or(|plain| face_key(plain) != face_key(primary));
+        let own_bold = pick_face(faces, false, italic).is_none_or(|plain| face_key(plain, narrow) != face_key(primary, narrow));
         set_synthetic(&role, SLANT, italic && !drawn.italic);
-        set_synthetic(&role, BOLD, bold && (face_key(drawn) != face_key(primary) || !own_bold));
+        set_synthetic(&role, BOLD, bold && (face_key(drawn, narrow) != face_key(primary, narrow) || !own_bold));
         chain.extend(base.iter().cloned());
         fonts.families.insert(egui::FontFamily::Name(role.clone().into()), chain);
         bound.push(role);
