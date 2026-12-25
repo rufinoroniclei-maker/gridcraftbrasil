@@ -497,10 +497,10 @@ fn macos_bold_interface_face_is_drawn_unhinted() {
     let fonts = font_definitions_for_language(Language::En);
     let hinting = |key: &str| fonts.font_data.get(key).map(|fd| fd.tweak.hinting);
     if let Some(bold) = hinting(&format!("sys-{UI_BOLD}")) {
-        assert_eq!(bold, if cfg!(target_os = "macos") { Some(false) } else { None });
+        assert_eq!(bold, if cfg!(target_os = "macos") { Some(false) } else { Some(true) });
     }
     if let Some(regular) = hinting(&format!("sys-{UI}")) {
-        assert_eq!(regular, None, "only the bold face is affected");
+        assert_eq!(regular, Some(true), "interface text is lightly hinted so small sizes stay sharp");
     }
 }
 

@@ -348,6 +348,12 @@ pub fn luminance(c: Color32) -> f32 {
     0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
 }
 
+/// Black or white, whichever reads on `fill`.
+pub fn readable_ink(fill: Color32) -> Color32 {
+    let l = 0.299 * f32::from(fill.r()) + 0.587 * f32::from(fill.g()) + 0.114 * f32::from(fill.b());
+    if l < 150.0 { Color32::WHITE } else { Color32::BLACK }
+}
+
 /// WCAG 2 contrast ratio between two opaque colours (1 to 21).
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));

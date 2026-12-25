@@ -327,20 +327,43 @@ fn pick_face(faces: &[Face], bold: bool, italic: bool) -> Option<&Face> {
     .or_else(|| faces.first())
 }
 
-/// A stable key for a face's font data, one per file, index and weight: every name a family is
-/// bound under (`Malgun Gothic`, `맑은 고딕`) shares the data instead of loading the file again.
-/// Weight is part of the key so a variable font can pin Regular and Bold separately.
-fn face_key(face: &Face) -> String {
-    format!("fnt-src:{}:{}:{}", face.path.display(), face.index, face.weight.round() as i32)
+/// A stable key for a face's font data, one per file, index, weight and width cut. Every name a
+/// family is bound under (`Malgun Gothic`, `맑은 고딕`) shares the data. Narrow is part of the key
+/// so Aptos Narrow can pin its width without changing Calibri loaded from another file, and so
+/// two cuts of one variable file do not share one set of coordinates.
+fn face_key(face: &Face, narrow: bool) -> String {
+    format!("fnt-src:{}:{}:{}:{}", face.path.display(), face.index, face.weight.round() as i32, if narrow { "n" } else { "r" })
 }
 
-/// A variable font's default master is often heavier than the named cut. Pin `wght`
-/// so Regular stays 400 and Bold stays 700, the same instances Office 365 draws.
-pub(crate) fn pin_font_weight(fd: &mut egui::FontData, weight: f32) {
-    let Ok(tag) = <egui::epaint::text::Tag as std::str::FromStr>::from_str("wght") else { return };
-    if fd.variation_axes().iter().any(|axis| axis.tag == tag) {
-        fd.tweak.coords.push(tag, weight);
+fn axis_tag(name: &str) -> Option<egui::epaint::text::Tag> {
+    <egui::epaint::text::Tag as std::str::FromStr>::from_str(name).ok()
+}
+
+/// Office 365 draws the named instance, lightly hinted: Regular 400, Narrow at width 75, and the
+/// text optical size rather than a display master. Full pixel-grid hinting is what makes every
+/// face look bold; leaving hinting off is what leaves the ribbon pixelated.
+pub(crate) fn tune_face(fd: &mut egui::FontData, weight: f32, narrow: bool) {
+    pin_axis(fd, "wght", weight);
+    if narrow {
+        pin_axis(fd, "wdth", 75.0);
     }
+    pin_axis(fd, "opsz", 11.0);
+    fd.tweak.hinting = Some(true);
+    fd.tweak.hinting_target = egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting {
+        light: true,
+        symmetric_rendering: false,
+        preserve_linear_metrics: true,
+    });
+}
+
+fn pin_axis(fd: &mut egui::FontData, name: &str, value: f32) {
+    let Some(tag) = axis_tag(name) else { return };
+    let Some(axis) = fd.variation_axes().into_iter().find(|axis| axis.tag == tag) else { return };
+    fd.tweak.coords.push(tag, axis.range.clamp(value));
+}
+
+fn wants_narrow(family: &str) -> bool {
+    family.to_ascii_lowercase().contains("narrow")
 }
 
 /// Bind one installed family's faces into `fonts` under `family` (the name the workbook uses), one
@@ -363,9 +386,10 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
         let mut chain: Vec<String> = Vec::new();
         // The face the role's text is actually drawn in: the first one whose file could be read.
         let mut drawn: Option<&Face> = None;
+        let narrow = wants_narrow(family);
         for face in [Some(primary), pick_face(faces, false, false)] {
             let Some(face) = face else { continue };
-            let key = face_key(face);
+            let key = face_key(face, narrow);
             if chain.contains(&key) {
                 continue;
             }
@@ -373,7 +397,7 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
                 let Some(bytes) = read_font(&face.path) else { continue };
                 let mut fd = egui::FontData::from_owned(bytes);
                 fd.index = face.index;
-                pin_font_weight(&mut fd, face.weight);
+                tune_face(&mut fd, face.weight, narrow);
                 fonts.font_data.insert(key.clone(), std::sync::Arc::new(fd));
             }
             chain.push(key);
@@ -382,9 +406,9 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
         let Some(drawn) = drawn else { continue };
         // Imitate what the drawn face lacks: italic when it is upright; bold when it is the family's
         // plain face (the family has no bold of its own, or the bold file couldn't be read).
-        let own_bold = pick_face(faces, false, italic).is_none_or(|plain| face_key(plain) != face_key(primary));
+        let own_bold = pick_face(faces, false, italic).is_none_or(|plain| face_key(plain, narrow) != face_key(primary, narrow));
         set_synthetic(&role, SLANT, italic && !drawn.italic);
-        set_synthetic(&role, BOLD, bold && (face_key(drawn) != face_key(primary) || !own_bold));
+        set_synthetic(&role, BOLD, bold && (face_key(drawn, narrow) != face_key(primary, narrow) || !own_bold));
         chain.extend(base.iter().cloned());
         fonts.families.insert(egui::FontFamily::Name(role.clone().into()), chain);
         bound.push(role);

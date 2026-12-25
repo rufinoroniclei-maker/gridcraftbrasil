@@ -638,6 +638,20 @@ fn show_edit<'t>(
         .show(ui)
 }
 
+/// In-cell editor ink. Automatic text follows the cell: dark sheet or dark fill reads light,
+/// a light fill stays black. An explicit font colour is kept.
+fn editing_ink(app: &SheetApp, ed: &crate::editor::EditState, sheet_bg: egui::Color32) -> egui::Color32 {
+    let fallback = theme::readable_ink(sheet_bg);
+    let Some(doc) = app.session.active().filter(|d| d.uid == ed.doc) else { return fallback };
+    let Some(sh) = doc.wb.sheet(ed.sheet) else { return fallback };
+    let st = doc.wb.styles.get(sh.style_id(ed.cell));
+    let fill = match st.fill.pattern {
+        gridcraft_engine::model::PatternType::Solid => st.fill.fg.resolve(&doc.wb.theme).map(theme::color32),
+        _ => None,
+    };
+    st.font.color.resolve(&doc.wb.theme).map(theme::color32).unwrap_or_else(|| theme::readable_ink(fill.unwrap_or(sheet_bg)))
+}
+
 /// The text editor used in the cell and in the formula bar (they share `app.editor`). It shows
 /// `max_height` of text and scrolls beyond that, keeping the caret in view.
 pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: FontId, multiline: bool, width: f32, max_height: f32) -> EditorInfo {
@@ -658,7 +672,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: 
     let refs = formula_refs(&ed.text);
     let t = Tokens::get(ui.ctx());
     let on_sheet = id == egui::Id::unique("gridcraft.cell_editor");
-    let cell_text_color = if on_sheet { t.cell_text } else { t.text };
+    let cell_text_color = if on_sheet { editing_ink(app, &ed, t.grid_bg) } else { t.text };
     let font2 = font.clone();
     let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
     let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {

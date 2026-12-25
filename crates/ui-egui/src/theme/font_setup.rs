@@ -589,15 +589,15 @@ fn build_role_chain(
     let mut chain: Vec<String> = Vec::new();
     let loaded = if system { try_load(&refs) } else { None };
     if let Some(mut fd) = loaded {
+        // Light hinting keeps the designer's width (Aptos Narrow stays narrow, Calibri stays
+        // Calibri) and snaps only enough for the ribbon to stop looking pixelated.
+        let weight = if role.contains("bold") { 700.0 } else { 400.0 };
+        crate::fonts::tune_face(&mut fd, weight, role == CELL || role.starts_with("cell-"));
         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.
         if cfg!(target_os = "macos") && role == UI_BOLD {
             fd.tweak.hinting = Some(false);
         }
-        // A variable face (Aptos Narrow, Calibri) otherwise draws its default master,
-        // which is often heavier than the Regular/Bold cut Excel uses.
-        let weight = if role.contains("bold") { 700.0 } else { 400.0 };
-        crate::fonts::pin_font_weight(&mut fd, weight);
         let key = format!("sys-{role}");
         fonts.font_data.insert(key.clone(), Arc::new(fd));
         chain.push(key);

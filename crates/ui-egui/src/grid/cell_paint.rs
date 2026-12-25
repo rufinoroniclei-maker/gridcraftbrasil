@@ -344,8 +344,13 @@ pub(super) fn paint_cf_icon(p: &Painter, r: Rect, set: &str, idx: usize) {
 
 /// Black or white, whichever reads on `fill` (the threshold chart labels use).
 pub(super) fn ink_on(fill: Color32) -> Color32 {
-    let l = 0.299 * fill.r() as f32 + 0.587 * fill.g() as f32 + 0.114 * fill.b() as f32;
-    if l < 150.0 { Color32::WHITE } else { Color32::BLACK }
+    theme::readable_ink(fill)
+}
+
+/// Automatic font colour follows the cell: a dark sheet or a dark fill gets light text, a light
+/// fill keeps black. An explicit colour is left alone.
+pub(super) fn contrasted_text(font: Color, explicit: Color32, fill: Option<Color32>, sheet_bg: Color32) -> Color32 {
+    if font == Color::Auto { ink_on(fill.unwrap_or(sheet_bg)) } else { explicit }
 }
 
 /// The horizontal alignment to paint with. Cells are painted left to right and a right-to-left
