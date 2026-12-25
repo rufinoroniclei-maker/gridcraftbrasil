@@ -372,7 +372,12 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         // which widens every face (they read as bold) and leaves the curves pixelated.
         // Dark mode's coverage boost does the same on the shared atlas. Both stay off
         // so Aptos Narrow, Calibri and the rest keep their real weight and shape.
+        // Subpixel binning renders each glyph at four fractional offsets, which
+        // softens edges into a blur that reads as pixelation at 1x. Off, with a
+        // larger atlas, the light-hinted outlines stay sharp in the sheet and menus.
         v.text_options.font_hinting = false;
+        v.text_options.subpixel_binning = false;
+        v.text_options.max_texture_side = 4096;
         v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Off;
         v.panel_fill = t.window;
         v.window_fill = t.menu_bg;
@@ -531,7 +536,8 @@ mod contrast_tests {
             let options = ctx.style_of(theme).visuals.text_options;
             assert_eq!(options.color_transfer_function, egui::epaint::FontColorTransferFunction::Off, "{theme:?}");
             assert!(!options.font_hinting, "{theme:?}: pixel-grid hinting widens every face");
-            assert!(options.subpixel_binning, "{theme:?}: without it the letter spacing turns uneven");
+            assert!(!options.subpixel_binning, "{theme:?}: subpixel binning softens edges into a blur");
+            assert_eq!(options.max_texture_side, 4096, "{theme:?}: a larger atlas keeps the light-hinted outlines sharp");
         }
     }
 
